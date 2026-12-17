@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>لوحة خط الأخبار الحلوة</title>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
+<script src="config.js"></script>
+<script src="api.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#1b1a18;--paper:#efe7d4;--ink:#161512;--cream:#f3ecdc;--dim:#a8a195;--red:#c8342b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--cream);font:19px/1.6 Amiri,Georgia,serif}
+main{max-width:1000px;margin:auto;padding:24px 16px 60px}
+h1{font-size:34px;margin:0 0 4px}
+h2{font-size:24px;margin:30px 0 10px}
+p.dim{color:var(--dim);margin:0 0 18px}
+.box{background:var(--paper);color:var(--ink);padding:20px;border-radius:3px;max-width:420px}
+label{display:block;font-weight:700;margin:10px 0 4px}
+input{width:100%;font:inherit;font-size:16px;padding:10px;border:2px solid var(--ink);border-radius:3px;background:#fbf6e8;color:var(--ink)}
+button{font:inherit;cursor:pointer;min-height:44px;padding:6px 16px;border:2px solid var(--ink);border-radius:3px;background:var(--paper);color:var(--ink)}
+button.red{background:var(--red);color:var(--cream)}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 16px}
+.bar button.on{background:var(--cream);outline:2px solid var(--red)}
+.item{background:var(--paper);color:var(--ink);padding:14px 16px;margin-bottom:10px;border-radius:3px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:start}
+.item.hid{opacity:.65;background:#d9cfb9}
+.item .msg{font-size:21px;overflow-wrap:anywhere}
+.item .meta{font-size:15px;color:#57514a;grid-column:1}
+.item .acts{grid-row:1/3;grid-column:2;display:flex;flex-direction:column;gap:6px}
+.badge{display:inline-block;background:var(--red);color:var(--cream);padding:0 8px;border-radius:2px;font-size:14px;margin-inline-start:6px}
+.flag{font-family:"Noto Color Emoji",sans-serif}
+.words{display:flex;flex-wrap:wrap;gap:6px}
+.words span{background:#2e2c29;border:1px solid #4a4640;padding:2px 4px 2px 10px;border-radius:3px;display:inline-flex;gap:6px;align-items:center}
+.words button{min-height:28px;padding:0 8px;font-size:14px}
+.err{color:#ff9a8f;margin-top:10px}
+.hidden{display:none!important}
+@media(max-width:560px){.item{grid-template-columns:minmax(0,1fr)}.item .acts{grid-row:auto;grid-column:1;flex-direction:row;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<main>
+  <h1>لوحة التحكم</h1>
+  <p class="dim">تشوفين كل الرسائل، وتخفين أو تحذفين اللي ما يعجبك، وتعدلين قائمة الكلمات الممنوعة.</p>
+
+  <form class="box" id="login">
+    <label for="email">الإيميل</label><input id="email" type="email" autocomplete="username" required dir="ltr">
+    <label for="pass">كلمة السر</label><input id="pass" type="password" autocomplete="current-password" required dir="ltr">
+    <div class="bar"><button class="red" type="submit">دخول</button></div>
+    <div class="err" id="lerr"></div>
+  </form>
+
+  <section id="panel" class="hidden">
+    <div class="bar">
+      <button type="button" data-f="all" class="on">الكل</button>
+      <button type="button" data-f="reported">عليها بلاغات</button>
+      <button type="button" data-f="hidden">المخفية</button>
+      <button type="button" id="reload">تحديث</button>
+      <button type="button" id="logout">خروج</button>
+    </div>
+    <div id="list"></div>
+
+    <h2>الكلمات الممنوعة</h2>
+    <p class="dim">أي رسالة فيها وحدة من هالكلمات (ككلمة كاملة) ما تنرسل.</p>
+    <form class="bar" id="wform"><input id="wnew" placeholder="أضيفي كلمة" style="max-width:260px"><button type="submit">إضافة</button></form>
+    <div class="words" id="words"></div>
+  </section>
+</main>
+<script>
+{
+const api=window.GN_API,$=id=>document.getElementById(id);
+let token=null,filter='all',rows=[];
+try{const s=JSON.parse(sessionStorage.getItem('gn-admin')||'null');if(s&&s.exp>Date.now())token=s.t}catch(e){}
+const flag=cc=>/^[A-Z]{2}$/.test(cc||'')?String.fromCodePoint(...[...cc].map(c=>127397+c.charCodeAt(0))):'';
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+
+$('login').onsubmit=async e=>{
+  e.preventDefault();$('lerr').textContent='';
+  if(!api.ready){$('lerr').textContent='الموقع مو متصل بقاعدة البيانات (config.js فاضي).';return}
+  try{
+    const r=await api.login($('email').value.trim(),$('pass').value);
+    token=r.access_token;
+    if(!(await api.isAdmin(token))){token=null;$('lerr').textContent='هذا الحساب مو مسجل كأدمن. شغلي سطر الأدمن في supabase.sql.';return}
+    sessionStorage.setItem('gn-admin',JSON.stringify({t:token,exp:Date.now()+(r.expires_in||3600)*1000-60000}));
+    show();
+  }catch(err){$('lerr').textContent='الإيميل أو كلمة السر غلط.'}
+};
+$('logout').onclick=()=>{token=null;sessionStorage.removeItem('gn-admin');$('panel').classList.add('hidden');$('login').classList.remove('hidden')};
+$('reload').onclick=load;
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('[data-f]').forEach(x=>x.classList.toggle('on',x===b));load()});
+
+async function show(){$('login').classList.add('hidden');$('panel').classList.remove('hidden');load();loadWords()}
+async function load(){
+  const q=filter==='reported'?'&reports=gt.0':filter==='hidden'?'&hidden=is.true':'';
+  try{rows=await api.list(token,q)||[];render()}catch(e){if(e.status===401){$('logout').click();$('lerr').textContent='انتهت الجلسة، ادخلي مرة ثانية.'}}
+}
+function render(){
+  const L=$('list');L.innerHTML='';
+  if(!rows.length){L.append(el('p','dim','ما فيه رسائل هنا.'));return}
+  for(const r of rows){
+    const it=el('div','item'+(r.hidden?' hid':''));
+    const m=el('div','msg',r.text);m.dir='auto';
+    const meta=el('div','meta');
+    const f=el('span','flag',flag(r.cc)+' ');
+    meta.append(f,document.createTextNode([r.from_name||'بدون اسم',r.place,r.to_name?'إلى: '+r.to_name:'',new Date(r.created_at).toLocaleString('ar')].filter(Boolean).join(' · ')));
+    if(r.reports>0)meta.append(el('span','badge',r.reports+' بلاغ'));
+    if(r.hidden)meta.append(el('span','badge','مخفية'));
+    const acts=el('div','acts');
+    const hb=el('button','',r.hidden?'إظهار':'إخفاء');hb.type='button';
+    hb.onclick=async()=>{hb.disabled=true;try{await api.update(token,r.id,r.hidden?{hidden:false,reports:0}:{hidden:true});load()}catch(e){hb.disabled=false}};
+    const db=el('button','red','حذف');db.type='button';
+    db.onclick=async()=>{if(db.dataset.sure!=='1'){db.dataset.sure='1';db.textContent='متأكدة؟';setTimeout(()=>{db.dataset.sure='';db.textContent='حذف'},3000);return}
+      db.disabled=true;try{await api.remove(token,r.id);load()}catch(e){db.disabled=false}};
+    acts.append(hb,db);it.append(m,acts,meta);L.append(it);
+  }
+}
+async function loadWords(){
+  try{const w=await api.words(token)||[];const W=$('words');W.innerHTML='';
+    for(const {word} of w){const s=el('span');s.append(el('b','',word));const x=el('button','','×');x.type='button';x.setAttribute('aria-label','حذف '+word);
+      x.onclick=async()=>{await api.delWord(token,word);loadWords()};s.append(x);W.append(s)}}catch(e){}
+}
+$('wform').onsubmit=async e=>{e.preventDefault();const w=$('wnew').value.trim();if(!w)return;try{await api.addWord(token,w);$('wnew').value='';loadWords()}catch(err){}};
+if(token)show();
+}
+</script>
+</body>
+</html>
